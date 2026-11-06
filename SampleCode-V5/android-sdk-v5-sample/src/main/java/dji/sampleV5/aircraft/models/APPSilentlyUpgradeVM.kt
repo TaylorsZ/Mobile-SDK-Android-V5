@@ -2,6 +2,7 @@ package dji.sampleV5.aircraft.models
 
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.core.content.FileProvider
 import dji.sampleV5.aircraft.data.DJIToastResult
 import dji.sdk.keyvalue.key.RemoteControllerKey
@@ -21,7 +22,7 @@ import java.io.File
  */
 class APPSilentlyUpgradeVM : DJIViewModel() {
 
-    private val testPackageName = "com.sdbyte.dronenest"
+    private val testPackageName = "com.dji.sampleV5.aircraft"
     private val testApkName = "1.apk"
 
     /**

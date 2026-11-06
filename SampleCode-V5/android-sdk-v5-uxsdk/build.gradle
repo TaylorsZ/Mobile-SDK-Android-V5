@@ -78,7 +78,7 @@ afterEvaluate {
             from components.findByName(variant.name)
             groupId = "com.taylorz"
             artifactId = 'uxsdk'
-            version = '5.17.0'
+            version = '5.18.0'
         }
     }
     repositories {
