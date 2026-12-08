@@ -3,7 +3,6 @@ package dji.sampleV5.aircraft.pages
 import android.annotation.SuppressLint
 import android.os.Bundle
 import android.text.TextUtils
-import android.util.Log
 import android.view.LayoutInflater
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -18,7 +17,6 @@ import android.widget.SeekBar
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.viewModels
-import androidx.lifecycle.lifecycleScope
 import dji.sampleV5.aircraft.R
 import dji.sampleV5.aircraft.models.LiveStreamVM
 import dji.v5.ux.util.ToastUtils
@@ -31,14 +29,9 @@ import dji.v5.manager.datacenter.livestream.LiveVideoBitrateMode
 import dji.v5.manager.datacenter.livestream.StreamQuality
 import dji.v5.manager.datacenter.livestream.VideoResolution
 import dji.v5.manager.interfaces.ICameraStreamManager
+import dji.v5.ux.media.livestream.model.LiveStreamState
 import dji.v5.utils.common.NumberUtils
 import dji.v5.utils.common.StringUtils
-import dji.v5.manager.aircraft.simulator.InitializationSettings
-import dji.v5.manager.aircraft.simulator.SimulatorManager
-import kotlinx.coroutines.delay
-import dji.sdk.keyvalue.value.common.LocationCoordinate2D
-import dji.sdk.keyvalue.value.common.LocationCoordinate3D
-import dji.v5.utils.common.LogUtils
 
 class LiveFragment : DJIFragment() {
     private val cameraStreamManager = MediaDataCenter.getInstance().cameraStreamManager
@@ -68,14 +61,9 @@ class LiveFragment : DJIFragment() {
     private var cameraStreamSurface: Surface? = null
     private var cameraStreamWidth = -1
     private var cameraStreamHeight = -1
-    private var cameraStreamScaleType: ICameraStreamManager.ScaleType =
-        ICameraStreamManager.ScaleType.CENTER_INSIDE
+    private var cameraStreamScaleType: ICameraStreamManager.ScaleType = ICameraStreamManager.ScaleType.CENTER_INSIDE
 
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View? {
+    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
         return inflater.inflate(R.layout.frag_live, container, false)
     }
 
@@ -107,25 +95,6 @@ class LiveFragment : DJIFragment() {
         initLiveData()
     }
 
-    override fun onStart() {
-        super.onStart()
-        lifecycleScope.launchWhenCreated {
-            delay(3000)
-            SimulatorManager.getInstance().enableSimulator(
-                InitializationSettings.createInstance(LocationCoordinate2D(37.0, 117.0), 20),
-                object : CommonCallbacks.CompletionCallback {
-                    override fun onSuccess() {
-
-                    }
-
-                    override fun onFailure(p0: IDJIError) {
-
-                    }
-                }
-            )
-        }
-    }
-
     override fun onDestroyView() {
         super.onDestroyView()
         stopLive()
@@ -133,43 +102,15 @@ class LiveFragment : DJIFragment() {
 
     @SuppressLint("SetTextI18n")
     private fun initLiveData() {
+        liveStreamVM.liveStreamState.observe(viewLifecycleOwner) { state ->
+            refreshLiveInfo(state, liveStreamVM.liveStreamStatus.value)
+            refreshLiveControls(state)
+        }
+
         liveStreamVM.liveStreamStatus.observe(viewLifecycleOwner) { status ->
-            var liveStreamStatus = status
-            if (liveStreamStatus == null) {
-                liveStreamStatus = LiveStreamStatus(0, 0, 0, 0, 0, false, VideoResolution(0, 0))
-            }
-            val liveWidth = liveStreamStatus.resolution?.width ?: 0
-            val liveHeight = liveStreamStatus.resolution?.height ?: 0
-            val sourceWidth = liveStreamVM.getAircraftStreamFrameInfo(cameraIndex)?.width ?: 0
-            val sourceHeight = liveStreamVM.getAircraftStreamFrameInfo(cameraIndex)?.height ?: 0
-            val sourceFps = liveStreamVM.getAircraftStreamFrameInfo(cameraIndex)?.frameRate ?: 0
-            val liveGCD = NumberUtils.gcd(liveWidth, liveHeight)
-            val sourceGCD = NumberUtils.gcd(sourceWidth, sourceHeight)
-
-            val statusStr = StringBuilder().append(liveStreamStatus)
-                .append("source width = $sourceWidth\n")
-                .append("source height = $sourceHeight\n")
-                .append("source fps = $sourceFps\n")
-
-            if (liveGCD != 0) {
-                statusStr.append("live ratio = ${liveWidth / liveGCD}/${liveHeight / liveGCD}\n")
-            } else {
-                statusStr.append("live ratio = NA\n")
-            }
-
-            if (sourceGCD != 0) {
-                statusStr.append("source ratio = ${sourceWidth / sourceGCD}/${sourceHeight / sourceGCD}\n")
-            } else {
-                statusStr.append("source ratio = NA\n")
-            }
-            tvLiveInfo.text = statusStr.toString()
-
-            rgProtocol.isEnabled = !liveStreamStatus.isStreaming
-            for (i in 0 until rgProtocol.childCount) {
-                rgProtocol.getChildAt(i).isEnabled = rgProtocol.isEnabled
-            }
-            btnStart.isEnabled = !liveStreamVM.isStreaming()
-            btnStop.isEnabled = liveStreamVM.isStreaming()
+            val state = liveStreamVM.liveStreamState.value ?: LiveStreamState.IDLE
+            refreshLiveInfo(state, status)
+            refreshLiveControls(state)
         }
 
         liveStreamVM.liveStreamError.observe(viewLifecycleOwner) { error ->
@@ -209,11 +150,58 @@ class LiveFragment : DJIFragment() {
         }
     }
 
+    @SuppressLint("SetTextI18n")
+    private fun refreshLiveInfo(state: LiveStreamState, status: LiveStreamStatus?) {
+        val sourceWidth = liveStreamVM.getAircraftStreamFrameInfo(cameraIndex)?.width ?: 0
+        val sourceHeight = liveStreamVM.getAircraftStreamFrameInfo(cameraIndex)?.height ?: 0
+        val sourceFps = liveStreamVM.getAircraftStreamFrameInfo(cameraIndex)?.frameRate ?: 0
+
+        // 无效/未就绪分辨率按 0 处理，避免把 -1 带入最大公约数计算。
+        val liveWidth = (status?.resolution?.width ?: 0).coerceAtLeast(0)
+        val liveHeight = (status?.resolution?.height ?: 0).coerceAtLeast(0)
+        val liveGCD = NumberUtils.gcd(liveWidth, liveHeight)
+        val sourceGCD = NumberUtils.gcd(sourceWidth, sourceHeight)
+
+        val statusStr = StringBuilder()
+        statusStr.append("status: ${state.name}\n")
+        if (state == LiveStreamState.STREAMING && status == null) {
+            statusStr.append(getString(R.string.msg_live_stream_waiting_stats)).append('\n')
+        }
+        statusStr.append(formatLiveStreamMetrics(state, status)).append('\n')
+            .append("source width = $sourceWidth\n")
+            .append("source height = $sourceHeight\n")
+            .append("source fps = $sourceFps\n")
+
+        if (liveGCD != 0) {
+            statusStr.append("live ratio = ${liveWidth / liveGCD}/${liveHeight / liveGCD}\n")
+        } else {
+            statusStr.append("live ratio = NA\n")
+        }
+
+        if (sourceGCD != 0) {
+            statusStr.append("source ratio = ${sourceWidth / sourceGCD}/${sourceHeight / sourceGCD}\n")
+        } else {
+            statusStr.append("source ratio = NA\n")
+        }
+        tvLiveInfo.text = statusStr.toString()
+    }
+
+    private fun refreshLiveControls(state: LiveStreamState) {
+        val busy = state == LiveStreamState.STARTING || state == LiveStreamState.STOPPING
+        val sessionExists = liveStreamVM.isStreaming()
+        // 会话仍存在时（含中断后的 ERROR）只允许停止，不允许重复开始或重配协议。
+        btnStart.isEnabled = !busy && !sessionExists
+        btnStop.isEnabled = !busy && sessionExists
+        rgProtocol.isEnabled = !busy && !sessionExists
+        for (i in 0 until rgProtocol.childCount) {
+            rgProtocol.getChildAt(i).isEnabled = rgProtocol.isEnabled
+        }
+    }
+
     private fun initRGCamera() {
         rgCamera.setOnCheckedChangeListener { group: RadioGroup, checkedId: Int ->
             val view = group.findViewById<View>(checkedId)
             cameraIndex = ComponentIndexType.find((view.tag as String).toInt())
-            Log.d("camera", "cameraIndex = $cameraIndex")
             cameraStreamSurface = svCameraStream.holder.surface
             if (cameraStreamSurface != null && svCameraStream.width != 0) {
                 putCameraStreamSurface()
@@ -267,8 +255,7 @@ class LiveFragment : DJIFragment() {
     private fun initCameraStreamScaleType() {
         rgCameraStreamScaleType.setOnCheckedChangeListener { group: RadioGroup, checkedId: Int ->
             val view = group.findViewById<View>(checkedId)
-            cameraStreamScaleType =
-                ICameraStreamManager.ScaleType.find((view.tag as String).toInt())
+            cameraStreamScaleType = ICameraStreamManager.ScaleType.find((view.tag as String).toInt())
             putCameraStreamSurface()
         }
         rgCameraStreamScaleType.check(R.id.rb_camera_scale_type_center_inside)
@@ -339,12 +326,7 @@ class LiveFragment : DJIFragment() {
     private fun initCameraStream() {
         svCameraStream.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {}
-            override fun surfaceChanged(
-                holder: SurfaceHolder,
-                format: Int,
-                width: Int,
-                height: Int
-            ) {
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
                 cameraStreamWidth = width
                 cameraStreamHeight = height
                 cameraStreamSurface = holder.surface
@@ -366,10 +348,7 @@ class LiveFragment : DJIFragment() {
 
                 override fun onFailure(error: IDJIError) {
                     ToastUtils.showLongToast(
-                        StringUtils.getResStr(
-                            R.string.msg_start_live_stream_failed,
-                            error.description()
-                        )
+                        StringUtils.getResStr(R.string.msg_start_live_stream_failed, error.description())
                     )
                 }
             });
@@ -491,13 +470,11 @@ class LiveFragment : DJIFragment() {
         val factory = LayoutInflater.from(requireContext())
         val gbConfigView = factory.inflate(R.layout.dialog_livestream_gb28181_config_view, null)
         val etGbServerIp = gbConfigView.findViewById<EditText>(R.id.et_livestream_gb28181_server_ip)
-        val etGbServerPort =
-            gbConfigView.findViewById<EditText>(R.id.et_livestream_gb28181_server_port)
+        val etGbServerPort = gbConfigView.findViewById<EditText>(R.id.et_livestream_gb28181_server_port)
         val etGbServerId = gbConfigView.findViewById<EditText>(R.id.et_livestream_gb28181_server_id)
         val etGbAgentId = gbConfigView.findViewById<EditText>(R.id.et_livestream_gb28181_agent_id)
         val etGbChannel = gbConfigView.findViewById<EditText>(R.id.et_livestream_gb28181_channel)
-        val etGbLocalPort =
-            gbConfigView.findViewById<EditText>(R.id.et_livestream_gb28181_local_port)
+        val etGbLocalPort = gbConfigView.findViewById<EditText>(R.id.et_livestream_gb28181_local_port)
         val etGbPassword = gbConfigView.findViewById<EditText>(R.id.et_livestream_gb28181_password)
 
         val gbConfig = liveStreamVM.getGb28181Settings()
@@ -595,8 +572,7 @@ class LiveFragment : DJIFragment() {
         val factory = LayoutInflater.from(requireContext())
         val agoraConfigView = factory.inflate(R.layout.dialog_livestream_agora_config_view, null)
 
-        val etAgoraChannelId =
-            agoraConfigView.findViewById<EditText>(R.id.et_livestream_agora_channel_id)
+        val etAgoraChannelId = agoraConfigView.findViewById<EditText>(R.id.et_livestream_agora_channel_id)
         val etAgoraToken = agoraConfigView.findViewById<EditText>(R.id.et_livestream_agora_token)
         val etAgoraUid = agoraConfigView.findViewById<EditText>(R.id.et_livestream_agora_uid)
 
@@ -642,3 +618,32 @@ class LiveFragment : DJIFragment() {
     }
 
 }
+
+/**
+ * 推流指标展示：仅在 STREAMING 且有统计时展示实时值。
+ * 有效 0 保持为 0；`-1`（该指标不可用）显示 `N/A`；无数据/未推流统一占位 `--`。
+ * vbps 按 1024 基 KB/s 展示（G0 结论，仅 RTSP 场景）。
+ */
+internal fun formatLiveStreamMetrics(state: LiveStreamState, status: LiveStreamStatus?): String {
+    if (state != LiveStreamState.STREAMING || status == null) {
+        return listOf("fps", "vbps", "packetLoss", "packetCacheLen", "rtt", "resolution")
+            .joinToString("\n") { "$it = --" }
+    }
+    return "fps = ${liveIntText(status.fps)}\n" +
+        "vbps = ${liveVbpsText(status.vbps)}\n" +
+        "packetLoss = ${liveIntText(status.packetLoss)}\n" +
+        "packetCacheLen = ${liveIntText(status.packetCacheLen)}\n" +
+        "rtt = ${liveIntText(status.rtt)}\n" +
+        "resolution = ${liveResolutionText(status.resolution)}"
+}
+
+internal fun liveIntText(value: Int): String = if (value < 0) "N/A" else value.toString()
+
+internal fun liveVbpsText(value: Int): String = if (value < 0) "N/A" else "$value KB/s"
+
+internal fun liveResolutionText(resolution: VideoResolution?): String =
+    if (resolution == null || resolution.width < 0 || resolution.height < 0) {
+        "N/A"
+    } else {
+        "${resolution.width}x${resolution.height}"
+    }

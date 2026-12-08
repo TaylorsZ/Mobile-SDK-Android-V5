@@ -30,9 +30,6 @@ import dji.sdk.keyvalue.value.camera.CameraVideoStreamSourceType
 import dji.sdk.keyvalue.value.camera.VideoResolutionFrameRate
 import dji.sdk.keyvalue.value.common.CameraLensType
 import dji.sdk.keyvalue.value.common.ComponentIndexType
-import dji.sdk.keyvalue.value.flightassistant.VisionAssistDirection
-import dji.v5.common.callback.CommonCallbacks
-import dji.v5.common.error.IDJIError
 import dji.v5.et.create
 import dji.v5.et.createCamera
 import dji.v5.manager.datacenter.MediaDataCenter
@@ -131,7 +128,6 @@ class FPVWidgetModel(
             updateCameraDisplay()
         }
 
-
         bindDataProcessor(CameraKey.KeyVideoResolutionFrameRate.createCamera(currentCameraIndex, currentLensType), resolutionAndFrameRateProcessor)
 
         addDisposable(
@@ -156,13 +152,13 @@ class FPVWidgetModel(
         if (!CameraUtil.isFPVTypeView(currentCameraIndex)) {
             msg = cameraType.name
         }
-        if (currentLensType != CameraLensType.CAMERA_LENS_DEFAULT && currentLensType != CameraLensType.UNKNOWN) {
-            msg = msg + "_" + currentLensType.name
-        }
         if (currentCameraIndex == ComponentIndexType.VISION_ASSIST) {
             if (!isMotorOnProcessor.value) {
                 msg = StringUtils.getResStr(R.string.uxsdk_assistant_video_empty_text)
             }
+        }
+        if (currentLensType != CameraLensType.CAMERA_LENS_DEFAULT && currentLensType != CameraLensType.UNKNOWN) {
+            msg = msg + "_" + currentLensType.name
         }
         displayMsgProcessor.onNext(msg)
         cameraSideProcessor.onNext(currentCameraIndex.name)
@@ -187,19 +183,6 @@ class FPVWidgetModel(
 
     fun enableVisionAssist() {
         MediaDataCenter.getInstance().cameraStreamManager.enableVisionAssist(true, null)
-
-    }
-    fun setVisionAssistViewDirection(direction: VisionAssistDirection){
-        MediaDataCenter.getInstance().cameraStreamManager.setVisionAssistViewDirection(direction,object : CommonCallbacks.CompletionCallback{
-            override fun onSuccess() {
-
-            }
-
-            override fun onFailure(p0: IDJIError) {
-                LogUtils.e(tag, "setVisionAssistViewDirection onFailure: " + p0.description())
-            }
-
-        })
     }
 
     private fun onStreamSourceUpdated() {
